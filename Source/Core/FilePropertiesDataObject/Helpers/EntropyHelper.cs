@@ -10,7 +10,6 @@ namespace FilePropertiesDataObject.Helpers
 {
     public static class EntropyHelper
     {
-        private static ulong maximumMemorySize = 0x7FFFFFC7;
         private static ulong minimumFileSize = 1;
 
         #region IEnumerable Iteration
@@ -39,17 +38,12 @@ namespace FilePropertiesDataObject.Helpers
         {
             ulong? result = null;
 
+            // Only the compressed length is needed, so the compressed bytes are counted and dropped, not kept: a MemoryStream
+            // fails past 2 GB, and a temporary file would write up to the file's size to disk. This works for any file size.
             Stream outStream = null;
             try
             {
-                if (fileSize < (maximumMemorySize - 1))
-                {
-                    outStream = new MemoryStream();
-                }
-                else
-                {
-                    outStream = new FileStream(Path.GetTempPath(), FileMode.Create, FileAccess.ReadWrite);
-                }
+                outStream = new ByteCountingStream();
 
                 // We choose to use compression as a proxy for entropy.
                 // This should get us closer to the theoretically ideal information entropy score than simply tallying bytes,
@@ -126,6 +120,62 @@ namespace FilePropertiesDataObject.Helpers
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// A write-only stream that keeps no data: it counts the bytes written to it, and its Length is that count.
+        /// </summary>
+        private sealed class ByteCountingStream : Stream
+        {
+            private long _count;
+
+            public override bool CanRead { get { return false; } }
+            public override bool CanSeek { get { return false; } }
+            public override bool CanWrite { get { return true; } }
+            public override long Length { get { return _count; } }
+
+            public override long Position
+            {
+                get { return _count; }
+                set { throw new NotSupportedException(); }
+            }
+
+            public override void Write(byte[] buffer, int offset, int count)
+            {
+                if (buffer == null)
+                {
+                    throw new ArgumentNullException(nameof(buffer));
+                }
+                if (offset < 0 || count < 0 || count > buffer.Length - offset)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(count));
+                }
+                _count += count;
+            }
+
+            public override void WriteByte(byte value)
+            {
+                _count++;
+            }
+
+            public override void Flush()
+            {
+            }
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                throw new NotSupportedException();
+            }
+
+            public override long Seek(long offset, SeekOrigin origin)
+            {
+                throw new NotSupportedException();
+            }
+
+            public override void SetLength(long value)
+            {
+                throw new NotSupportedException();
+            }
         }
     }
 }
